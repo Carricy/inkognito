@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+output/
+*.tmp
+assets/hand.json
+private/
+*.pdf
+.env
+assets/local.ttf

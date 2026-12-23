@@ -1,0 +1,4 @@
+interface:
+  display_name: "Inkognito · 手写工作台"
+  short_description: "按上传的 PDF 或图片定位书写区，生成手写风实验报告"
+  default_prompt: "用 $inkognito 读取我的空白报告背景和实验数据，按背景原有栏目排成手写风 PDF。"

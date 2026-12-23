@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inkognito · 手写工作台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#173a39;background:#f3f4ef;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{padding:16px 4%;background:#103e3b;color:white}
+strong{font:italic bold 29px Georgia}header small{margin-left:auto;color:#c1e3d7}
+main{max-width:1200px;margin:24px auto;display:grid;grid-template-columns:1fr 350px;gap:26px;padding:0 24px}
+aside{background:white;padding:22px;border-radius:16px;align-self:start;position:sticky;top:16px}
+h2{font-size:17px;margin:14px 0 8px}button,.btn,select,textarea{font:inherit;border:1px solid #cdd9d3;border-radius:8px;background:white;color:inherit;padding:8px 12px;cursor:pointer}
+button:hover,.btn:hover{border-color:#168573}.primary{background:#116c5d;color:white;border:none}button:disabled{opacity:.5}select,textarea{width:100%}textarea{cursor:text;resize:vertical;height:145px;margin-top:10px}
+nav{margin-bottom:14px}small,p{color:#54716b}#paper{position:relative;background:white;box-shadow:0 4px 16px #102c2714;touch-action:none;user-select:none}
+img{display:block;width:100%;pointer-events:none}.zone{position:absolute;border:1px dashed #338b80;background:#12817708;cursor:pointer}.active{border:2px solid #168573;background:#16857314}
+.zone span{background:#166e62;color:white;padding:0 5px;font-size:12px;position:absolute;top:0;left:0}
+#sliders label{display:grid;grid-template-columns:70px 1fr 22px;gap:8px;margin:10px 0}input{accent-color:#126c5d;min-width:0}
+#save{width:100%;margin-top:12px;padding:12px}#status{font-size:14px;overflow-wrap:anywhere}#empty{padding:16% 8%;text-align:center;border:2px dashed #bed2c9}
+@media(max-width:780px){main{grid-template-columns:1fr;padding:0 12px}aside{position:static}}
+</style>
+<header><strong>Inkognito</strong>手写工作台<small>本机处理 · 文件不上传云端</small></header>
+<main><section><nav><label class="btn primary">选择背景<input hidden type="file" id="file" accept=".pdf,.jpg,.jpeg,.png"></label><button id="prev">上一页</button><span id="num">0 / 0</span><button id="next">下一页</button><button id="add">＋ 框选区域</button></nav>
+<div id="paper"><div id="empty"><h2>从一张空白报告开始</h2>选择 PDF、PNG 或 JPG，检查推荐区域后填写正文。</div></div></section>
+<aside><h2>书写区域</h2><select id="zones" aria-label="书写区域"></select><textarea id="body" placeholder="点击左侧区域，在这里输入文字。换行另起一段。"></textarea>
+<div class="row"><button id="remove">删除选区</button><button id="clear">清空本页选区</button></div>
+<h2>笔迹设置</h2><div id="sliders"></div>
+<button class="primary" id="save">生成并下载 PDF</button><p id="status" role="status">先选择一份空白背景。</p>
+<div class="row"><button id="export">保存布局</button><label class="btn">导入布局<input type="file" hidden id="restore" accept=".json"></label></div></aside></main>
+<script>
+const $=id=>document.getElementById(id), msg=s=>$('status').textContent=s
+let pages=[],file,idx=0,sel=0,adding=false,start=null
+const style={'字体粗细':7,'字体大小':5,'字间距':4,'凌乱度':7}
+for(const key in style){
+ const l=document.createElement('label'),r=document.createElement('input'),n=document.createElement('output')
+ r.type='range';r.min=1;r.max=10;n.value=r.value=style[key];r.oninput=()=>n.value=style[key]=+r.value
+ l.append(key,r,n);$('sliders').append(l)
+}
+async function job(data){
+ const res=await fetch('/job',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ const result=await res.json();if(!res.ok)throw Error(result.error);return result
+}
+function show(){
+ if(!pages.length)return
+ const p=pages[idx],paper=$('paper'),img=new Image()
+ img.src='data:image/png;base64,'+p.png;img.alt='第'+(idx+1)+'页背景';paper.replaceChildren(img)
+ $('num').textContent=(idx+1)+' / '+pages.length
+ $('zones').replaceChildren();$('body').disabled=!p.regions[sel];$('body').value=p.regions[sel]?.text||''
+ p.regions.forEach((z,i)=>{
+  const [x,y,u,v]=z.rect,box=document.createElement('div'),badge=document.createElement('span')
+  box.className='zone'+(sel===i?' active':'');badge.textContent=i+1;box.append(badge)
+  Object.assign(box.style,{left:100*x/p.w+'%',top:100*y/p.h+'%',width:100*(u-x)/p.w+'%',height:100*(v-y)/p.h+'%'})
+  box.onclick=()=>{if(!adding){sel=i;show();$('body').focus()}};paper.append(box)
+  $('zones').add(new Option((z.text?'✓ ':'')+z.name,i,false,i===sel))
+ })
+ adding=false;paper.style.cursor='default'
+}
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return
+ msg('正在查找可书写的留白…')
+ const reader=new FileReader()
+ reader.onload=async()=>{try{
+  const input={name:f.name,file:reader.result.split(',')[1]}
+  pages=await job(input);file=input;idx=sel=0;show();msg('请核对每页选区。若有偏差，可删除后重新框选。')
+ }catch(e){msg(e.message)}}
+ reader.readAsDataURL(f)
+}
+$('prev').onclick=()=>{if(idx>0){idx--;sel=0;show()}}
+$('next').onclick=()=>{if(idx+1<pages.length){idx++;sel=0;show()}}
+$('zones').onchange=e=>{sel=+e.target.value;show()}
+$('body').oninput=e=>{if(pages[idx]?.regions[sel])pages[idx].regions[sel].text=e.target.value}
+$('remove').onclick=()=>{pages[idx]?.regions.splice(sel,1);sel=0;show()}
+$('clear').onclick=()=>{if(pages[idx]&&confirm('删除本页所有区域和已填文字？')){pages[idx].regions=[];sel=0;show()}}
+$('add').onclick=()=>{if(pages.length){adding=true;$('paper').style.cursor='crosshair';msg('按住鼠标拖出一个矩形。')}}
+function point(e){
+ const b=$('paper').getBoundingClientRect(),p=pages[idx]
+ return [Math.min(1,Math.max(0,(e.clientX-b.left)/b.width))*p.w,Math.min(1,Math.max(0,(e.clientY-b.top)/b.height))*p.h]
+}
+let ghost
+$('paper').onpointerdown=e=>{
+ if(!adding)return
+ start=point(e);$('paper').setPointerCapture(e.pointerId)
+ ghost=document.createElement('div');ghost.className='zone active';$('paper').append(ghost)
+}
+$('paper').onpointermove=e=>{
+ if(!start)return
+ const [a,b]=start,[x,y]=point(e),p=pages[idx]
+ Object.assign(ghost.style,{left:100*Math.min(x,a)/p.w+'%',top:100*Math.min(b,y)/p.h+'%',width:100*Math.abs(a-x)/p.w+'%',height:100*Math.abs(b-y)/p.h+'%'})
+}
+$('paper').onpointerup=e=>{
+ if(!start)return
+ const [a,b]=start,[x,y]=point(e),r=pages[idx].regions;start=null
+ if(Math.abs(x-a)>40&&Math.abs(y-b)>25){
+  sel=r.length;r.push({name:'手动选区 '+(sel+1),page:idx+1,rect:[Math.min(a,x),Math.min(b,y),Math.max(a,x),Math.max(b,y)]});msg('已新增选区。')
+ }else msg('区域太小，请重新框选。')
+ show()
+}
+function download(blob,name){
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+$('restore').onchange=async e=>{
+ const f=e.target.files[0];e.target.value=''
+ if(!file||!f)return msg('请先选择背景。')
+ try{
+  const saved=JSON.parse(await f.text()), sets=pages.map(()=>[])
+  for(const z of saved.regions){
+   const p=pages[z.page-1], [x,y,u,v]=z.rect
+   if(!p||![x,y,u,v].every(Number.isFinite)||x<0||y<0||x>=u||y>=v||u>p.w||v>p.h)throw Error('布局与背景尺寸不匹配。')
+   sets[z.page-1].push({...z,name:z.name||'书写区域'})
+  }
+  if(regions().some(z=>z.text)&&!confirm('导入将覆盖当前选区及文字，继续吗？'))return
+  pages.forEach((p,i)=>p.regions=sets[i])
+  document.querySelectorAll('#sliders input').forEach((r,i)=>{
+   const v=saved.style?.[Object.keys(style)[i]]
+   if(Number.isInteger(v)){r.value=v;r.oninput()}
+  })
+  idx=sel=0;show();msg('已恢复布局和正文，请核对选区。')
+ }catch(e){msg(e.message)}
+}
+const regions=()=>pages.flatMap(p=>p.regions.map(z=>({...z,text:z.text||''})))
+$('export').onclick=()=>{if(file)download(new Blob([JSON.stringify({background:file.name,style,regions:regions()},null,2)]),'layout.json')}
+$('save').onclick=async()=>{
+ if(!file)return
+ $('save').disabled=true;msg('正在排版并生成墨迹层…')
+ try{const data=await job({...file,regions:regions(),style})
+ download(new Blob([Uint8Array.from(atob(data.pdf),c=>c.charCodeAt(0))],{type:'application/pdf'}),'inkognito.pdf')
+ msg('已生成 PDF，请检查文字与原底版的位置。')
+ }catch(e){msg(e.message)}finally{$('save').disabled=false}
+}
+show();$('body').disabled=true
+</script></html>
